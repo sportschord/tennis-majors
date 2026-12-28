@@ -54,9 +54,9 @@ export function UploadProgressModal({ open, running, items, logs, destination, i
       <div className="glass-panel relative w-full max-w-md rounded-xl p-5 max-h-[80vh] flex flex-col">
         <div className="flex items-center justify-between mb-3">
           <div>
-            <div className="text-[10px] font-bold tracking-[0.2em] text-white/45 uppercase">Export series</div>
+            <div className="text-[10px] font-bold tracking-[0.2em] text-white/45 uppercase">Export to Drive</div>
             <div className="text-[13px] font-semibold text-white">
-              {running ? `Rendering & uploading… ${done}/${items.length}` : failed ? `Finished with ${failed} error${failed === 1 ? "" : "s"}` : "Series uploaded to Google Drive"}
+              {running ? `Rendering & uploading… ${done}/${items.length}` : failed ? `Finished with ${failed} error${failed === 1 ? "" : "s"}` : error ? "Export didn't finish" : "Uploaded to Google Drive"}
             </div>
           </div>
           <button

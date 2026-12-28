@@ -26,6 +26,12 @@ export function getPrintExportToken(): string | null {
   return token || null;
 }
 
+/** True when the candidate matches the configured token (timing-safe). */
+export function isPrintToken(candidate: string): boolean {
+  const token = getPrintExportToken();
+  return Boolean(token && candidate && safeEqual(candidate, token));
+}
+
 function safeEqual(candidate: string, expected: string): boolean {
   const a = Buffer.from(candidate);
   const b = Buffer.from(expected);
@@ -47,5 +53,5 @@ export function isAuthorizedPrintRequest(request: NextRequest): boolean {
 export const UNAUTHORIZED_PRINT_BODY = {
   error: "Unauthorized",
   message:
-    "Print generation requires authorization. Open /api/print-auth?token=… once in this browser, or send a Bearer token.",
+    "This browser isn't unlocked for print exports yet. Use Export → Unlock exports and enter the print export token.",
 };

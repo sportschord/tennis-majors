@@ -1,6 +1,6 @@
 # Tennis Majors Print Series
 
-SportsChord design tool for the Open Era grand-slam print series — every final from 1968 to 2025 across the Australian Open, French Open, Wimbledon, and US Open, in both men's and women's singles. Replaces the original Illustrator workflow so the series can be re-issued each season without a designer.
+SportsChord design tool for the Open Era grand-slam print series — every final from 1968 to 2026 (US Open to 2025) across the Australian Open, French Open, Wimbledon, and US Open, in both men's and women's singles. Replaces the original Illustrator workflow so the series can be re-issued each season without a designer.
 
 **Live:** https://tennis-majors.vercel.app
 

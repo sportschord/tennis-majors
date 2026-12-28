@@ -19,6 +19,9 @@ type Feedback = { kind: "ok" | "error"; message: string } | null;
 
 const DIVISIONS_ORDER: Division[] = ["men", "women"];
 
+/** Matches the menu's w-64, plus a margin. */
+const MENU_WIDTH = 272;
+
 const LOCKED_MESSAGE = "This browser isn't unlocked for exports. Enter the print export token, then export again.";
 
 function MenuHeading({ children }: { children: React.ReactNode }) {
@@ -36,6 +39,9 @@ export function PrintControls({ svgRef, filename, tweaks, viz }: Props) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  // When the toolbar wraps, the button sits at the left edge and a right-aligned
+  // menu would open underneath the sidebar.
+  const [alignLeft, setAlignLeft] = useState(false);
 
   // unlock form (sets the HTTP-only auth cookie for this browser)
   const [unlockOpen, setUnlockOpen] = useState(false);
@@ -274,7 +280,11 @@ export function PrintControls({ svgRef, filename, tweaks, viz }: Props) {
   return (
     <div ref={wrapRef} className="relative">
       <button
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          const left = wrapRef.current?.getBoundingClientRect().left ?? 0;
+          setAlignLeft(left + MENU_WIDTH <= window.innerWidth);
+          setOpen((v) => !v);
+        }}
         disabled={busy}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -296,7 +306,7 @@ export function PrintControls({ svgRef, filename, tweaks, viz }: Props) {
       </button>
 
       {open && (
-        <div role="menu" className="glass-panel absolute right-0 top-full mt-2 w-64 rounded-lg p-1.5 z-50">
+        <div role="menu" className={`glass-panel absolute ${alignLeft ? "left-0" : "right-0"} top-full mt-2 w-64 rounded-lg p-1.5 z-50`}>
           <MenuHeading>In browser</MenuHeading>
           {EXPORT_PRESETS.map((preset) => (
             <button
@@ -362,7 +372,7 @@ export function PrintControls({ svgRef, filename, tweaks, viz }: Props) {
       {feedback && (
         <div
           role="status"
-          className={`glass-panel absolute right-0 top-full mt-2 px-3 py-2 rounded-lg text-[11px] font-medium whitespace-nowrap z-50 ${
+          className={`glass-panel absolute ${alignLeft ? "left-0" : "right-0"} top-full mt-2 px-3 py-2 rounded-lg text-[11px] font-medium whitespace-nowrap z-50 ${
             feedback.kind === "ok" ? "text-emerald-300" : "text-red-300"
           }`}
         >

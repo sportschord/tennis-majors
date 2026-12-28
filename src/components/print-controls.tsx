@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { TweakState, TournamentKey, Division } from "@/lib/types";
-import { TOURNAMENT_ORDER } from "@/lib/tournaments";
+import { TOURNAMENTS, TOURNAMENT_ORDER } from "@/lib/tournaments";
 import { EXPORT_PRESETS, exportSvgElement, type ExportPreset } from "@/lib/export-svg";
 import { encodeState } from "@/lib/url-state";
 import { UploadProgressModal, type BatchItem, type BatchDestination, type IntakeStatus } from "./upload-progress-modal";
@@ -17,6 +18,8 @@ interface Props {
 type Feedback = { kind: "ok" | "error"; message: string } | null;
 
 const DIVISIONS_ORDER: Division[] = ["men", "women"];
+
+const LOCKED_MESSAGE = "This browser isn't unlocked for exports. Enter the print export token, then export again.";
 
 function MenuHeading({ children }: { children: React.ReactNode }) {
   return (
@@ -33,6 +36,12 @@ export function PrintControls({ svgRef, filename, tweaks, viz }: Props) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  // unlock form (sets the HTTP-only auth cookie for this browser)
+  const [unlockOpen, setUnlockOpen] = useState(false);
+  const [token, setToken] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
 
   // batch modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -57,6 +66,32 @@ export function PrintControls({ svgRef, filename, tweaks, viz }: Props) {
     const t = setTimeout(() => setFeedback(null), feedback.kind === "ok" ? 2500 : 7000);
     return () => clearTimeout(t);
   }, [feedback]);
+
+  const unlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (unlocking || !token.trim()) return;
+    setUnlocking(true);
+    setUnlockError(null);
+    try {
+      const res = await fetch("/api/print-auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error || `Unlock failed (${res.status})`);
+      }
+      setToken("");
+      setUnlockOpen(false);
+      setModalOpen(false);
+      setFeedback({ kind: "ok", message: "Unlocked. You can export now." });
+    } catch (err) {
+      setUnlockError(err instanceof Error ? err.message : "Unlock failed");
+    } finally {
+      setUnlocking(false);
+    }
+  };
 
   const clientExport = useCallback(
     async (preset: ExportPreset) => {
@@ -85,7 +120,8 @@ export function PrintControls({ svgRef, filename, tweaks, viz }: Props) {
         const params = encodeState(tweaks, viz === "gallery" ? "poster" : (viz as never));
         const res = await fetch(`/api/generate-print?${params}&format=png&dpi=300&size=${size}`);
         if (res.status === 401) {
-          throw new Error("Unauthorized — open /api/print-auth?token=… once in this browser.");
+          setUnlockOpen(true);
+          throw new Error(LOCKED_MESSAGE);
         }
         if (!res.ok) {
           const body = await res.json().catch(() => null);
@@ -107,12 +143,12 @@ export function PrintControls({ svgRef, filename, tweaks, viz }: Props) {
     [busy, tweaks, viz, filename]
   );
 
-  const exportSeries = useCallback(async () => {
+  const exportToDrive = useCallback(async (scope: "tournament" | "series") => {
     if (running) return;
     setOpen(false);
 
     const combos = DIVISIONS_ORDER.flatMap((division) =>
-      TOURNAMENT_ORDER.map((tournament) => ({ tournament, division }))
+      TOURNAMENT_ORDER.filter((t) => scope === "series" || t === tweaks.tournament).map((tournament) => ({ tournament, division }))
     );
     const sizes: ("A" | "18x24")[] = ["A", "18x24"];
 
@@ -144,7 +180,9 @@ export function PrintControls({ svgRef, filename, tweaks, viz }: Props) {
     };
 
     // Two 4-combination chunks per f1app's Vercel-safe batch sizing.
-    const chunks: { tournament: TournamentKey; division: Division }[][] = [combos.slice(0, 4), combos.slice(4, 8)];
+    const chunks: { tournament: TournamentKey; division: Division }[][] = [combos.slice(0, 4), combos.slice(4, 8)].filter(
+      (chunk) => chunk.length > 0
+    );
 
     try {
       for (const chunk of chunks) {
@@ -158,7 +196,8 @@ export function PrintControls({ svgRef, filename, tweaks, viz }: Props) {
           }),
         });
         if (res.status === 401) {
-          throw new Error("Unauthorized — open /api/print-auth?token=… once in this browser.");
+          setUnlockOpen(true);
+          throw new Error(LOCKED_MESSAGE);
         }
         if (!res.ok || !res.body) {
           const body = await res.json().catch(() => null);
@@ -292,11 +331,30 @@ export function PrintControls({ svgRef, filename, tweaks, viz }: Props) {
           <MenuHeading>Pipeline</MenuHeading>
           <button
             role="menuitem"
-            onClick={exportSeries}
+            onClick={() => exportToDrive("tournament")}
+            className="interactive-lift w-full text-left px-2.5 py-1.5 rounded-md hover:bg-white/10"
+          >
+            <div className="text-[11px] font-semibold text-white">Export {TOURNAMENTS[tweaks.tournament].name} to Drive</div>
+            <div className="text-[10px] text-white/50">Men&apos;s and women&apos;s only · 4 files → prodigi intake</div>
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => exportToDrive("series")}
             className="interactive-lift w-full text-left px-2.5 py-1.5 rounded-md hover:bg-white/10"
           >
             <div className="text-[11px] font-semibold text-white">Export series to Drive</div>
             <div className="text-[10px] text-white/50">All 8 posters · A.png + 18×24.png → prodigi intake</div>
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              setUnlockOpen(true);
+            }}
+            className="interactive-lift w-full text-left px-2.5 py-1.5 rounded-md hover:bg-white/10"
+          >
+            <div className="text-[11px] font-semibold text-white">Unlock exports</div>
+            <div className="text-[10px] text-white/50">Once per browser · needs the print export token</div>
           </button>
         </div>
       )}
@@ -322,6 +380,48 @@ export function PrintControls({ svgRef, filename, tweaks, viz }: Props) {
         error={batchError}
         onClose={() => setModalOpen(false)}
       />
+
+      {unlockOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
+            <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setUnlockOpen(false)} />
+            <form
+              onSubmit={unlock}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="unlock-title"
+              className="glass-panel relative w-full max-w-sm rounded-xl p-5"
+            >
+              <h2 id="unlock-title" className="text-[13px] font-semibold text-white">Unlock exports in this browser</h2>
+              <label htmlFor="print-export-token" className="block mt-3 mb-1 text-[11px] text-white/70">
+                Print export token
+              </label>
+              <input
+                id="print-export-token"
+                name="print-export-token"
+                type="password"
+                autoComplete="off"
+                autoFocus
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                className="w-full rounded-md bg-white/10 px-3 py-2 text-[12px] text-white outline-none focus:ring-2 focus:ring-white/40"
+              />
+              <p className="mt-2 text-[10px] text-white/50">
+                PRINT_EXPORT_TOKEN in this app&apos;s Vercel environment variables. Lasts a year.
+              </p>
+              {unlockError && <p role="alert" className="mt-2 text-[11px] text-red-300">{unlockError}</p>}
+              <div className="mt-4 flex justify-end gap-2">
+                <button type="button" onClick={() => setUnlockOpen(false)} className="px-3 py-1.5 rounded-md text-[11px] font-semibold text-white/70 hover:bg-white/10">
+                  Cancel
+                </button>
+                <button type="submit" disabled={unlocking || !token.trim()} className="accent-active px-3 py-1.5 rounded-md text-[11px] font-semibold disabled:opacity-60">
+                  {unlocking ? "Checking…" : "Unlock"}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
